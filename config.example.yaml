@@ -1,0 +1,29 @@
+# Matrix Inbox-Aggregator Bot — example configuration.
+# Copy to config.yaml and fill in the tokens.
+
+homeserver:
+  address: https://matrix.example.com
+  domain: example.com   # server_name part of user IDs (@user:example.com)
+
+bot:
+  user_id: "@inboxbot:example.com"
+  access_token: "syt_..."
+
+admin_api:
+  # Token of a Synapse admin account (may be the bot itself if it is an admin).
+  # Used only for force-joining local users into their inbox DM.
+  access_token: "syt_..."
+
+# mautrix async_db URI; SQLite file relative to the working directory.
+database: "sqlite:inbox.db"
+
+inbox_room_name: "📥 Inbox"
+
+# Planning placeholders (plan.md section 10) — tune against real server load.
+tuning:
+  debounce_seconds: 45        # buffer window for non-mention entries/edits
+  send_rate_per_second: 5     # global outbound rate limit of the bot
+  done_retention_hours: 24    # done entries are redacted after this
+  backfill_max_events: 200    # per watched room per gap
+  backfill_max_hours: 48      # per watched room per gap
+  inbox_backfill_max_events: 500  # per inbox DM per gap (button replay)

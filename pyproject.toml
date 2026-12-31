@@ -1,0 +1,49 @@
+[project]
+name = "matrix-inbox-bot"
+version = "0.1.0"
+description = "Inbox-aggregator bot for a Synapse homeserver: per-user DM aggregating unread rooms/threads/mentions"
+readme = "README.md"
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "aiosqlite>=0.22.1",
+    "mautrix>=0.20",
+    "pydantic>=2.13.4",
+    "ruamel-yaml>=0.19.1",
+]
+
+[project.scripts]
+matrix-inbox-bot = "matrix_inbox_bot:main"
+
+[build-system]
+requires = ["uv_build>=0.11.28,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.2.0",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "ruff>=0.15.21",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["src"]
+filterwarnings = [
+    # mautrix passes qmark params to aiosqlite in a way Python 3.14 will reject;
+    # upstream issue, not actionable here.
+    "ignore::DeprecationWarning:aiosqlite.core",
+]

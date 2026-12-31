@@ -1,0 +1,29 @@
+# Deploys the Matrix Inbox Bot. Coolify: build pack "Docker Compose", this file.
+# Configuration comes from environment variables (see .env.example); the bot opens
+# no port and needs no domain. State (SQLite) lives in the named volume inbox-data.
+services:
+  inbox-bot:
+    build: .
+    restart: unless-stopped
+    environment:
+      MATRIX_HOMESERVER: ${MATRIX_HOMESERVER}
+      MATRIX_SERVER_NAME: ${MATRIX_SERVER_NAME}
+      MATRIX_BOT_USER_ID: ${MATRIX_BOT_USER_ID}
+      MATRIX_ACCESS_TOKEN: ${MATRIX_ACCESS_TOKEN}
+      # Optional: defaults to MATRIX_ACCESS_TOKEN (the bot is its own Synapse admin).
+      MATRIX_ADMIN_TOKEN: ${MATRIX_ADMIN_TOKEN:-}
+      INBOX_ROOM_NAME: ${INBOX_ROOM_NAME:-📥 Inbox}
+    volumes:
+      - inbox-data:/data   # inbox.db (+ optional config.yaml); exactly one instance per volume
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
+
+volumes:
+  inbox-data:

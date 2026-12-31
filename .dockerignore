@@ -1,0 +1,11 @@
+# Keep the build context minimal — only pyproject.toml, uv.lock and src/ are copied.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!src
+src/**/__pycache__
+src/**/tests
+src/**/conftest.py
+src/**/*.pyc
