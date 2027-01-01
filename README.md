@@ -17,8 +17,9 @@ and the Synapse Admin API.
 - **Entries:** mentions arrive immediately; room and thread entries and their edits are
   buffered for 45 s per user and sent with a global rate limit.
 - **Read state:** when the user's read receipt passes the source message, the entry is edited
-  to "done" (`m.replace`) and redacted 24 h later. Users with public read receipts turned off
-  use ✅ instead.
+  to "done" (`m.replace`) and redacted about 5 minutes after it was read (configurable). Until
+  then ⌛️ re-opens it; once it is redacted, the button is gone with it. Users with public read
+  receipts turned off use ✅ instead.
 - **Tutorial:** a new inbox DM opens with a welcome message and one practice entry that walks
   through ✅ → ⌛️ → 🗑️. User-facing texts are German.
 - **Restarts:** the bot resumes from its stored sync token, backfills a bounded window per
@@ -50,10 +51,14 @@ overrides the file; without a file the required variables are enough.
 | `MATRIX_ACCESS_TOKEN` | yes | Access token of the bot account |
 | `MATRIX_ADMIN_TOKEN` | no | Token for the Synapse Admin API; defaults to `MATRIX_ACCESS_TOKEN` |
 | `INBOX_ROOM_NAME` | no | Name of the inbox DM, default `📥 Inbox` |
+| `INBOX_DONE_RETENTION_MINUTES` | no | Minutes until a read entry is redacted, default `5`; must be greater than 0 |
 | `INBOX_DATABASE` | no | Database URI, default `sqlite:inbox.db` (in `/data` in the container) |
 
-Tuning values (debounce, rate limit, retention, backfill limits) are set in the `tuning:`
+The other tuning values (debounce, rate limit, backfill limits) are set only in the `tuning:`
 section of the YAML file; the defaults are listed in `config.example.yaml`.
+
+**Upgrading:** the key `done_retention_hours` was replaced by `done_retention_minutes`. A file
+that still has the old key stops the bot at startup; convert the value or remove the line.
 
 ## Create the bot account
 

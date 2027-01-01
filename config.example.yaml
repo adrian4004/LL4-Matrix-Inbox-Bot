@@ -23,7 +23,7 @@ inbox_room_name: "📥 Inbox"
 tuning:
   debounce_seconds: 45        # buffer window for non-mention entries/edits
   send_rate_per_second: 5     # global outbound rate limit of the bot
-  done_retention_hours: 24    # done entries are redacted after this
+  done_retention_minutes: 5   # a read entry and its ⌛️ re-open button are gone after this
   backfill_max_events: 200    # per watched room per gap
   backfill_max_hours: 48      # per watched room per gap
   inbox_backfill_max_events: 500  # per inbox DM per gap (button replay)

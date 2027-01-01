@@ -345,3 +345,50 @@ async def test_failed_startup_closes_database_and_admin_session(
         await bot.run()
     assert sorted(stopped) == ["admin", "db"]
     assert bot.client.api.session.closed
+
+
+async def test_only_the_sweep_runs_on_the_short_interval(
+    bot: Bot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The done retention needs a frequent sweep; the other jobs must not follow it."""
+    schedule: dict[float, tuple[Any, ...]] = {}
+
+    async def record(interval_s: float, *jobs: Any) -> None:
+        schedule[interval_s] = jobs
+
+    monkeypatch.setattr(bot, "_run_periodically", record)
+    await asyncio.gather(*bot._start_periodic_jobs())
+
+    assert bot_module.CLEANUP_INTERVAL_S <= 60
+    assert bot_module.RECONCILE_INTERVAL_S == 30 * 60
+    assert schedule == {
+        bot_module.CLEANUP_INTERVAL_S: (bot.engine.cleanup_sweep,),
+        bot_module.RECONCILE_INTERVAL_S: (
+            bot._reconcile_reaction_gaps,
+            bot.engine.ensure_missing_dms,
+        ),
+    }
+
+
+async def test_periodic_jobs_run_at_once_and_survive_a_failing_one(
+    bot: Bot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Any] = []
+
+    async def failing() -> None:
+        calls.append("failing")
+        raise MatrixRequestError()
+
+    async def healthy() -> None:
+        calls.append("healthy")
+
+    async def sleep(seconds: float) -> None:
+        calls.append(seconds)
+        if calls.count(seconds) == 2:
+            raise asyncio.CancelledError
+
+    with monkeypatch.context() as patch, pytest.raises(asyncio.CancelledError):
+        patch.setattr(bot_module.asyncio, "sleep", sleep)
+        await bot._run_periodically(60, failing, healthy)
+
+    assert calls == ["failing", "healthy", 60] * 2

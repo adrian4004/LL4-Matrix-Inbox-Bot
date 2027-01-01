@@ -1,9 +1,10 @@
-"""Bot wiring: mautrix client, startup reconciliation, gap backfill, cleanup loop."""
+"""Bot wiring: mautrix client, startup reconciliation, gap backfill, periodic jobs."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,10 @@ from .tutorial import TutorialManager
 
 logger = logging.getLogger(__name__)
 
-CLEANUP_INTERVAL_S = 30 * 60
+# The sweep only queries SQLite, so it can run often enough for the done retention to
+# hold (plan.md 11); the reconciliation jobs stay on their own slower schedule.
+CLEANUP_INTERVAL_S = 60
+RECONCILE_INTERVAL_S = 30 * 60
 BACKFILL_PAGE_SIZE = 100
 BACKFILL_PAGE_PAUSE_S = 1.0
 
@@ -195,14 +199,15 @@ class Bot:
         await self._reconcile_rooms()
         await self._reconcile_unsent_items()
         await self._reconcile_all_receipts()
-        # _cleanup_loop's immediate first iteration doubles as the startup pass for
-        # both the cleanup sweep and the reaction-gap reconciliation (plan.md 9.5/10).
-        cleanup_task = asyncio.create_task(self._cleanup_loop())
+        # The immediate first run of each periodic job doubles as its startup pass
+        # (plan.md 9.5/10).
+        periodic_tasks = self._start_periodic_jobs()
 
         try:
             await self._sync_forever()
         finally:
-            cleanup_task.cancel()
+            for task in periodic_tasks:
+                task.cancel()
             await self.engine.buffer.flush_all()
             await self.queue.stop()
 
@@ -272,7 +277,7 @@ class Bot:
 
         plan.md 10: send_new/send_edit make several un-atomic homeserver writes; a
         transient failure partway through can leave a sent entry missing a button
-        with no automatic recovery. Runs at startup and periodically (_cleanup_loop)
+        with no automatic recovery. Runs at startup and every RECONCILE_INTERVAL_S
         so a stuck entry heals without requiring a bot restart.
         """
         items = await self.store.get_items_needing_reaction_repair()
@@ -382,21 +387,30 @@ class Bot:
                 logger.exception(f"Backfill handling of {evt.event_id} failed")
 
     # ------------------------------------------------------------------
-    # Cleanup (plan.md 9.5)
+    # Periodic jobs: done-entry cleanup (plan.md 9.5) and reconciliation (3, 10)
     # ------------------------------------------------------------------
 
-    async def _cleanup_loop(self) -> None:
+    def _start_periodic_jobs(self) -> list[asyncio.Task[None]]:
+        return [
+            asyncio.create_task(job)
+            for job in (
+                self._run_periodically(CLEANUP_INTERVAL_S, self.engine.cleanup_sweep),
+                self._run_periodically(
+                    RECONCILE_INTERVAL_S,
+                    self._reconcile_reaction_gaps,
+                    self.engine.ensure_missing_dms,
+                ),
+            )
+        ]
+
+    async def _run_periodically(
+        self, interval_s: float, *jobs: Callable[[], Awaitable[None]]
+    ) -> None:
+        """Run the jobs now and then every interval_s; a failing job stops nothing."""
         while True:
-            try:
-                await self.engine.cleanup_sweep()
-            except Exception:
-                logger.exception("Cleanup sweep failed")
-            try:
-                await self._reconcile_reaction_gaps()
-            except Exception:
-                logger.exception("Reaction gap reconciliation failed")
-            try:
-                await self.engine.ensure_missing_dms()
-            except Exception:
-                logger.exception("Missing-DM reconciliation failed")
-            await asyncio.sleep(CLEANUP_INTERVAL_S)
+            for job in jobs:
+                try:
+                    await job()
+                except Exception:
+                    logger.exception(f"Periodic job {job.__name__} failed")
+            await asyncio.sleep(interval_s)

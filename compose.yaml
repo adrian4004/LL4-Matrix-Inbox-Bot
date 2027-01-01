@@ -13,6 +13,8 @@ services:
       # Optional: defaults to MATRIX_ACCESS_TOKEN (the bot is its own Synapse admin).
       MATRIX_ADMIN_TOKEN: ${MATRIX_ADMIN_TOKEN:-}
       INBOX_ROOM_NAME: ${INBOX_ROOM_NAME:-📥 Inbox}
+      # Optional: minutes until a read entry is redacted (default 5).
+      INBOX_DONE_RETENTION_MINUTES: ${INBOX_DONE_RETENTION_MINUTES:-}
     volumes:
       - inbox-data:/data   # inbox.db (+ optional config.yaml); exactly one instance per volume
     read_only: true

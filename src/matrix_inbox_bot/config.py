@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from ruamel.yaml import YAML
 
 
@@ -46,10 +46,22 @@ class TuningConfig(_StrictModel):
     # Planning placeholders from plan.md section 10 — validate against real load.
     debounce_seconds: float = Field(default=45.0, gt=0)
     send_rate_per_second: float = Field(default=5.0, gt=0)
-    done_retention_hours: float = Field(default=24.0, gt=0)
+    # Decided in plan.md section 11. Infinity would pass gt=0 and break the sweep.
+    done_retention_minutes: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     backfill_max_events: int = Field(default=200, gt=0)
     backfill_max_hours: float = Field(default=48.0, gt=0)
     inbox_backfill_max_events: int = Field(default=500, gt=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_replaced_key(cls, data: Any) -> Any:
+        """Name the successor of done_retention_hours instead of just "extra key"."""
+        if isinstance(data, dict) and "done_retention_hours" in data:
+            raise ValueError(
+                "done_retention_hours was replaced by done_retention_minutes (default 5); "
+                "convert the value or remove the line"
+            )
+        return data
 
 
 class Config(_StrictModel):
@@ -70,6 +82,7 @@ ENV_KEYS: dict[str, tuple[str, ...]] = {
     "MATRIX_ADMIN_TOKEN": ("admin_api", "access_token"),
     "INBOX_DATABASE": ("database",),
     "INBOX_ROOM_NAME": ("inbox_room_name",),
+    "INBOX_DONE_RETENTION_MINUTES": ("tuning", "done_retention_minutes"),
 }
 
 # Variables needed when there is no config file (MATRIX_ADMIN_TOKEN has a default).

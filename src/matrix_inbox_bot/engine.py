@@ -34,7 +34,7 @@ from mautrix.types import (
 )
 
 from .config import Config
-from .db import Store, now_ms
+from .db import Store, UnreadItem, now_ms
 from .inbox import (
     REACTION_DELETE,
     REACTION_DONE,
@@ -335,7 +335,7 @@ class Engine:
     async def ensure_missing_dms(self) -> None:
         """Create inbox DMs for watched-room members that still lack one.
 
-        Self-healing pass (startup + cleanup interval) for members whose join the
+        Self-healing pass (startup + reconciliation interval) for members whose join the
         bot never saw as a live event — e.g. rooms that were registered before
         eager DM creation existed, or joins missed while the bot was down.
         """
@@ -400,16 +400,25 @@ class Engine:
     # ------------------------------------------------------------------
 
     async def cleanup_sweep(self) -> None:
-        retention_ms = int(self.config.tuning.done_retention_hours * 3600 * 1000)
+        """Queue the redaction of every done entry whose retention has passed."""
+        retention_ms = int(self.config.tuning.done_retention_minutes * 60 * 1000)
         expired = await self.store.get_expired_done_items(now_ms() - retention_ms)
         for item in expired:
-            if item.inbox_event_id is None:
-                await self.store.delete_item(item.id)
-                continue
-            dm_room_id = await self.store.get_dm_room(item.user_id)
-            if dm_room_id is None:
-                await self.store.delete_item(item.id)
-                continue
-            self.queue.enqueue(lambda i=item, dm=dm_room_id: self.inbox.redact_entry(i, dm))
+            self.queue.enqueue(lambda i=item: self._redact_expired(i))
         if expired:
             logger.info(f"Cleanup sweep: {len(expired)} expired done entries")
+
+    async def _redact_expired(self, picked: UnreadItem) -> None:
+        """Redact an entry the sweep picked, unless it changed while it was queued.
+
+        ⌛️ changes the item outside the send queue, and a backlog longer than the sweep
+        interval queues the same item again, so the sweep's snapshot may be outdated.
+        """
+        item = await self.store.get_item(picked.id)
+        if item is None or item.state != "read" or item.read_at != picked.read_at:
+            return
+        dm_room_id = await self.store.get_dm_room(item.user_id)
+        if dm_room_id is None:
+            await self.store.delete_item(item.id)
+            return
+        await self.inbox.redact_entry(item, dm_room_id)

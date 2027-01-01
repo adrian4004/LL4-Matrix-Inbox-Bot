@@ -162,3 +162,18 @@ async def test_membership_roundtrip(store: Store) -> None:
     await store.remove_member(ROOM, ALICE)
     await store.add_member(ROOM, UserID("@carol:example.org"))
     assert set(await store.get_members(ROOM)) == {BOB, UserID("@carol:example.org")}
+
+
+async def test_get_expired_done_items_skips_reopened_ones(store: Store) -> None:
+    """A re-opened item keeps its old read_at, so only its state protects it."""
+    done, reopened = await _create(store, "$done"), await _create(store, "$reopened")
+    assert done is not None and reopened is not None
+    await store.mark_item_read(done.id)
+    await store.mark_item_read(reopened.id)
+    await store.mark_item_unread(reopened.id)
+    read_at = (await store.get_item(reopened.id)).read_at  # type: ignore[union-attr]
+    assert read_at is not None
+
+    expired = await store.get_expired_done_items(read_at + 1000)
+
+    assert [item.id for item in expired] == [done.id]

@@ -5,8 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from ruamel.yaml import YAML
 
-from matrix_inbox_bot.config import Config, load_config
+from matrix_inbox_bot.config import Config, TuningConfig, load_config
+
+ROOT = Path(__file__).resolve().parents[3]
 
 MINIMAL_YAML = """\
 homeserver:
@@ -159,3 +162,48 @@ def test_file_is_still_read_without_env(tmp_path: Path) -> None:
     config = load_config(_write(tmp_path, MINIMAL_YAML), env={})
     assert config.bot.access_token == "bot-token"
     assert config.admin_api.access_token == "admin-token"
+
+
+# --- Done retention (plan.md section 11, decided 2027-01-01) --------------------------
+
+RETENTION_YAML = MINIMAL_YAML + "tuning:\n  done_retention_minutes: 30\n"
+
+
+def test_done_retention_defaults_to_five_minutes(tmp_path: Path) -> None:
+    config = load_config(tmp_path / "missing.yaml", env=FULL_ENV)
+    assert config.tuning.done_retention_minutes == 5.0
+
+
+@pytest.mark.parametrize(("value", "expected"), [("10", 10.0), ("", 30.0)])
+def test_done_retention_variable_overrides_file_unless_empty(
+    tmp_path: Path, value: str, expected: float
+) -> None:
+    env = {"INBOX_DONE_RETENTION_MINUTES": value}
+    config = load_config(_write(tmp_path, RETENTION_YAML), env=env)
+    assert config.tuning.done_retention_minutes == expected
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "-1", "inf", "nan"])
+def test_invalid_done_retention_variable_fails(tmp_path: Path, value: str) -> None:
+    env = {**FULL_ENV, "INBOX_DONE_RETENTION_MINUTES": value}
+    with pytest.raises(ValueError, match="done_retention_minutes"):
+        load_config(tmp_path / "missing.yaml", env=env)
+
+
+def test_replaced_retention_key_fails_naming_the_new_one(tmp_path: Path) -> None:
+    """Old files would otherwise keep 24 h without anyone noticing."""
+    content = MINIMAL_YAML + "tuning:\n  done_retention_hours: 24\n"
+    with pytest.raises(ValueError, match="replaced by done_retention_minutes"):
+        load_config(_write(tmp_path, content), env={})
+
+
+def test_example_file_documents_the_tuning_defaults() -> None:
+    config = load_config(ROOT / "config.example.yaml", env={})
+    assert config.tuning == TuningConfig()
+
+
+def test_compose_passes_the_done_retention_variable() -> None:
+    """Without this line a value set in Coolify never reaches the container."""
+    compose = YAML(typ="safe").load(ROOT / "compose.yaml")
+    environment = compose["services"]["inbox-bot"]["environment"]
+    assert environment["INBOX_DONE_RETENTION_MINUTES"] == "${INBOX_DONE_RETENTION_MINUTES:-}"
